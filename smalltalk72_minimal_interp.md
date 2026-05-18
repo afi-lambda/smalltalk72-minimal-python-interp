@@ -49,7 +49,7 @@ Défini directement dans `_install_primitives` (pas besoin de charger ALLDEFS) :
 
 ### Chargement ALLDEFS
 
-`load_kernel()` parse `ALLDEFS.ASCII.txt` via regex et installe les définitions `to` pures (sans CODE primitif) comme code vectors natifs.
+`load_kernel()` tente de parser `ALLDEFS.ASCII.txt` via regex. En pratique, **rien d'utile ne se charge** — voir section dédiée ci-dessous.
 
 ## État des fichiers copiés
 
@@ -70,6 +70,51 @@ Continuation dans `~/smalltalk72-python-arec-interpreter/` (1751 lignes, 395 tes
 3. **`SELF` incorrect pour fonctions globales** — `_call_method` utilisait `nil_obj` comme receveur. Fix : passe l'atome de la fonction comme `self_obj`.
 4. **`_is_fn` tagging** — `lookup_atom` appelait tous les vecteurs globaux, y compris les vecteurs de données.
 5. **Précédence opérateurs** — `*`/`/`/`mod` avant `+`/`-` avant comparaisons.
+
+## Couverture ALLDEFS — ce qui peut et ne peut pas être chargé
+
+`load_kernel()` applique deux filtres stricts :
+
+1. **Saute toute définition dont le corps contient `CODE`** — élimine toutes les primitives.
+2. **Regex `(\([^)]*\))`** — ne capture qu'un corps entre parenthèses sans parens imbriquées. Or presque toutes les définitions ALLDEFS significatives contiennent des sous-expressions parenthésées.
+
+### Ce qui se charge techniquement (mais reste inutile)
+
+| Définition | Charge ? | Raison de l'inutilité |
+|---|---|---|
+| `to - x (:x*~~1)` | peut-être | déjà écrasé par KERNEL_DEFS |
+| `to mx (^mouse 8)` | oui | `mouse` non implémenté |
+| `to my (^mouse 9)` | oui | `mouse` non implémenté |
+| `to dsoff (mem 272<-0)` | oui | `mem` non implémenté |
+| `to dson (mem 0420 <- 072)` | oui | `mem` non implémenté |
+| `to cr (disp<-13)` | oui | déjà dans le kernel |
+
+### Ce qui ne peut pas être chargé — par catégorie
+
+**Parens imbriquées (regex échoue) :** `base8`, `if`, `for`, `do`, `null`, `vecmod`, `addto`, `obset`, `show`, `pshow`, `tabin`, `fprint`, `error`, `ncheck`, `classprint`, et tout ce qui est complexe.
+
+**`CODE` dans le corps (filtre explicite) :**
+`read` (2), `repeat` (1), `done` (25), `again` (6), `PUT` (12), `GET` (28), `leech` (27),
+`apply`/`evapply` (10), `stream` (22), `substr`/`index` (40), `tablscan` (14), `junta` (31),
+`expand` (38), `null` (37), `eq` (15), float (42), display (51–55), `turtle` (21),
+`file` (50), `kbd`/`kbck`/`TTY` (20), `mem` (26), `mouse` (35).
+
+**Blocs `PUT ... @DO @(...)` (invisibles au regex) :** tout le système de redéfinition de comportement des classes — `PUT number @DO`, `PUT vector @DO`, `PUT string @DO`, `PUT falseclass @DO`, `PUT atom @DO`. Les méthodes Python codées en dur les remplacent.
+
+**Dans la liste d'exclusion explicite :** `ev`, `disp`, `stream`, `read`, `substr`, `vecmod`, `fill`, `dispframe`, les noms de classes.
+
+### Conclusion
+
+ALLDEFS.ASCII.txt est un **document de référence** pour cette version, pas une bibliothèque chargeable. Tout ce qui fonctionne vient de KERNEL_DEFS (chaîne Python) ou des primitives Python :
+
+- Arithmétique/comparaisons sur nombres et flottants
+- `if/then/else`, `for`, `repeat/done/again`
+- `abs`, `-`, `min`, `max`, `between`, `null`, `not`, `and`, `or`, `nprint`
+- `disp<-` (sortie caractère), `cr`, `sp`
+- Méthodes string/vector : `print`, `length`, `+`, `=`, `at`, `eval`
+- Fonctions utilisateur construites à partir des éléments ci-dessus
+
+Le dépôt de continuation (`~/smalltalk72-python-arec-interpreter/`) corrige le regex (gère les parens imbriquées), implémente les CODEs manquants, et charge effectivement ~44 définitions ALLDEFS.
 
 ## Non couvert (19% restant à fin de session)
 
